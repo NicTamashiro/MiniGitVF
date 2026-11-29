@@ -16,48 +16,76 @@ staging pela metade numa **pilha** para recuperar depois.
 
 ![Fluxo do mini-git: add coloca o arquivo no staging (fila); commit move o staging para o histórico (lista); stash move o staging para a pilha; stash pop devolve ao staging](docs/fluxo.svg)
 
-O mesmo mini-git tem **duas interfaces**, que usam exatamente as mesmas regras:
-
-| Executável | Interface | Precisa de |
-|---|---|---|
-| `minigit` | Menu numerado no terminal (CLI) | só o compilador C |
-| `minigit-tui` | Painéis no estilo do [lazygit](https://github.com/jesseduffield/lazygit) (TUI) | ncurses (Linux/macOS) ou PDCurses (Windows) |
+A interface é uma TUI de painéis no estilo do [lazygit](https://github.com/jesseduffield/lazygit),
+feita com ncurses (Linux/macOS) ou PDCurses (Windows).
 
 ## Como compilar e rodar
 
+O `Makefile` descobre sozinho se está no Linux/Unix ou no Windows e gera **um executável só**:
+
+| Onde você está | Comando | Gera | Biblioteca |
+|---|---|---|---|
+| Linux / macOS | `make` | `./minigit` | ncurses |
+| Windows (MSYS2 / MinGW) | `make` | `minigit.exe` | PDCurses |
+| Linux, gerando para Windows | `make windows PDCURSES_DIR=...` | `minigit.exe` | PDCurses (cross-compile) |
+
+Também existem `make run` e `make clean`. Os objetos ficam em `build/unix/` ou
+`build/windows/`, então trocar de plataforma não mistura nada.
+
+### Linux / macOS
+
 ```
-make            # compila as duas interfaces
-./minigit       # menu numerado
-./minigit-tui   # interface de painéis
+sudo pacman -S ncurses            # Arch
+sudo apt install libncurses-dev   # Debian/Ubuntu
+make
+./minigit
 ```
 
-Também existem `make cli`, `make tui`, `make run`, `make run-tui` e `make clean`.
+### Windows
 
-Se a TUI não compilar, instale o ncurses: `sudo pacman -S ncurses` (Arch),
-`sudo apt install libncurses-dev` (Debian/Ubuntu). No Windows com MinGW + PDCurses:
-`mingw32-make tui CURSES_LIBS=-lpdcurses`.
-
-Sem o `make`:
+Com o [MSYS2](https://www.msys2.org/), no terminal **MSYS2 MINGW64**:
 
 ```
-gcc -std=c99 -Iinclude/estruturas -Iinclude/core -Iinclude/cli \
-    src/estruturas/*.c src/core/*.c src/cli/*.c -o minigit
+pacman -S make mingw-w64-x86_64-gcc mingw-w64-x86_64-pdcurses
+make
+./minigit.exe
+```
+
+O `.exe` é ligado estaticamente (`-static`), então roda em qualquer Windows sem precisar
+de DLL. Se o PDCurses estiver em outro lugar, passe as flags na mão:
+`make CURSES_CFLAGS=-I<dir> CURSES_LIBS=<dir>/wincon/pdcurses.a`.
+
+### Gerando o `.exe` a partir do Linux
+
+Precisa do compilador cruzado (`sudo pacman -S mingw-w64-gcc` no Arch,
+`sudo apt install gcc-mingw-w64-x86-64` no Debian/Ubuntu) e do PDCurses compilado para
+Windows:
+
+```
+curl -L https://github.com/wmcbrine/PDCurses/archive/refs/tags/3.9.tar.gz | tar xz
+make -C PDCurses-3.9/wincon CC=x86_64-w64-mingw32-gcc AR=x86_64-w64-mingw32-ar \
+     STRIP=x86_64-w64-mingw32-strip WIDE=Y UTF8=Y pdcurses.a
+make windows PDCURSES_DIR=$PWD/PDCurses-3.9
+```
+
+### Sem o `make`
+
+```
 gcc -std=c99 -Iinclude/estruturas -Iinclude/core -Iinclude/tui \
-    src/estruturas/*.c src/core/*.c src/tui/*.c -lncursesw -o minigit-tui
+    src/estruturas/*.c src/core/*.c src/tui/*.c -lncursesw -o minigit
 ```
 
-Os dois compilam sem avisos com `-Wall -Wextra -Wpedantic` e rodam sem erros com
+Compila sem avisos com `-Wall -Wextra -Wpedantic` e roda sem erros com
 `-fsanitize=address,undefined`.
 
 ## Arquitetura: interface separada das funcionalidades
 
-![Camadas: CLI e TUI chamam o core; o core usa fila, pilha e lista; as interfaces só leem as estruturas para listar](docs/camadas.svg)
+![Camadas: a TUI chama o core; o core usa fila, pilha e lista; a TUI só lê as estruturas para listar](docs/camadas.svg)
 
 ```
 include/ e src/
   estruturas/   fila, pilha, lista, tipos       ← não sabem o que é git, não imprimem
   core/         minigit, repositorio            ← regras do mini-git, sem printf e sem teclado
-  cli/          menu, comandos, entrada, main   ← interface de menu numerado
   tui/          tui, estado, paineis, teclas,   ← interface de painéis (ncurses)
                 acoes, popup, main
 ```
@@ -65,16 +93,14 @@ include/ e src/
 | Camada | Pode usar | Não pode usar |
 |---|---|---|
 | `estruturas` | só ela mesma | I/O, core, interfaces |
-| `core` | `estruturas` | `printf`, teclado, curses, CLI, TUI |
-| `cli` | `core`, `estruturas` (só leitura) | TUI |
-| `tui` | `core`, `estruturas` (só leitura), ncurses | CLI |
+| `core` | `estruturas` | `printf`, teclado, curses, TUI |
+| `tui` | `core`, `estruturas` (só leitura), curses | — |
 
 O `Makefile` faz a ferramenta conferir essas regras:
 
 - cada camada compila só com os `-I` permitidos. Se o core tentar
   `#include "paineis.h"`, a compilação falha;
-- só a TUI liga com ncurses. Se o core chamar uma função do curses, o link do
-  `minigit` falha.
+- as flags do curses (`CURSES_CFLAGS`) só entram na compilação da TUI.
 
 ### O core: dados prontos e resultado em código
 
@@ -90,16 +116,16 @@ mg_status mg_stash_pop(Repositorio *r, Stash *recuperado, int *devolvidos);
 const char *mg_mensagem(mg_status s);     /* "staging cheio (maximo de 5 arquivos)" */
 ```
 
-Cada interface decide **como pedir** os dados (CLI: `ler_texto`; TUI: popup) e **como
-mostrar** o resultado (CLI: `printf`; TUI: linha de aviso colorida). As funções
+A TUI decide **como pedir** os dados (popup) e **como mostrar** o resultado (linha de
+aviso colorida). Uma interface nova reaproveitaria o core sem mudar nada nele. As funções
 `mg_pode_add`, `mg_pode_commit` e `mg_pode_stash` permitem perguntar antes de pedir dados
 (não faz sentido pedir a mensagem do commit com o staging vazio).
 
-Para **listar**, as interfaces leem as estruturas por funções que não alteram nada:
-`queue_get(f, i)`, `stack_get(p, i)` e `lst_get(l, k)`. Nenhuma interface acessa `dados[]`,
+Para **listar**, a TUI lê as estruturas por funções que não alteram nada:
+`queue_get(f, i)`, `stack_get(p, i)` e `lst_get(l, k)`. A TUI não acessa `dados[]`,
 `itens[]`, `comeco` ou `topo` diretamente.
 
-Mais detalhes, incluindo como criar um comando novo nas duas interfaces, em
+Mais detalhes, incluindo como criar um comando novo, em
 [`docs/arquitetura.md`](docs/arquitetura.md).
 
 ## Interface de painéis (TUI)
@@ -152,51 +178,7 @@ A TUI mostra as regras de cada estrutura:
 
 Esc cancela qualquer popup. O terminal precisa ter pelo menos 72×18.
 
-## Interface de menu (CLI)
-
-```
-=== MINI-GIT ===
-
--- Staging (fila) --
- 1 - Adicionar arquivo (add / enqueue)
- 2 - Ver o proximo arquivo (front)
- 3 - Status do staging
- 4 - Tirar o primeiro arquivo do staging (dequeue)
-
--- Historico (lista) --
- 5 - Fazer commit (staging -> historico)
- 6 - Ver historico (log)
- 7 - Buscar commit pelo id
- 8 - Remover commit pelo id
-
--- Stash (pilha) --
- 9 - Guardar staging no stash (push)
-10 - Recuperar o ultimo stash (pop -> staging)
-11 - Ver o stash do topo (top)
-12 - Listar stashes
-13 - Descartar o ultimo stash (drop)
-
- 0 - Sair
-```
-
-| Opção | Core | Funções das estruturas |
-|---|---|---|
-| 1 | `mg_pode_add`, `mg_add` | `queue_isfull`, `queue_get` (nome repetido), `enqueue` |
-| 2 | — | `front` |
-| 3 | — | `queue_isempty`, `queue_len`, `queue_get` |
-| 4 | `mg_unstage_primeiro` | `dequeue` |
-| 5 | `mg_pode_commit`, `mg_commit` | `dequeue` até esvaziar, `lst_inserir` no fim |
-| 6 | — | `lst_len`, `lst_get` |
-| 7 | — | `lst_localizar`, `lst_get` |
-| 8 | `mg_remover_commit` | `lst_localizar`, `lst_remover` |
-| 9 | `mg_pode_stash`, `mg_stash` | `dequeue` até esvaziar, `push` |
-| 10 | `mg_stash_pop` | `top` (confere se cabe), `pop`, `enqueue` |
-| 11 | — | `top` |
-| 12 | — | `stack_isempty`, `stack_len`, `stack_get` |
-| 13 | `mg_stash_drop` | `pop` |
-| início | `repo_init` | `queue_init`, `stack_init`, `lst_init` |
-
-`lst_concatenar` está implementada, mas não aparece nas interfaces: ela será usada para
+`lst_concatenar` está implementada, mas não aparece na interface: ela será usada para
 juntar históricos (merge) na Entrega Final.
 
 ## Limites
@@ -212,72 +194,38 @@ inteiro.
 
 ## Casos especiais
 
-As regras ficam no core, então valem igual nas duas interfaces.
-
 | Caso | O que acontece |
 |---|---|
-| Staging vazio | Commit, stash, ver o próximo, status ou tirar o primeiro mostram um aviso |
+| Staging vazio | Commit, stash ou tirar o primeiro mostram um aviso |
 | Staging cheio | O 6º arquivo é recusado: "staging cheio (maximo de 5 arquivos)" |
 | Arquivo repetido | Recusado no `add`; no `stash pop`, o arquivo que já está no staging não é duplicado |
 | `stash pop` sem espaço | O stash **continua na pilha** e o staging não muda: primeiro o `top` confere se cabe, só depois o `pop` tira |
 | Histórico cheio | O 11º commit é recusado, e o staging fica intacto |
 | Stash cheio | O 6º stash é recusado, e o staging fica intacto |
 | Valor inválido | Nome vazio, com espaço ou longo demais, mensagem, autor ou descrição vazios, id que não existe: aviso, e nada muda |
-| CLI: letra no lugar de número, opção que não existe, Ctrl+D | Avisa e volta ao menu / sai normalmente |
-| TUI: Esc num popup, tecla sem ação, terminal pequeno | Cancela sem mudar nada / avisa na linha de baixo / pede um terminal maior |
+| Esc num popup, tecla sem ação, terminal pequeno | Cancela sem mudar nada / avisa na linha de baixo / pede um terminal maior |
 
-## Exemplo de uso (CLI)
+## Exemplo de uso
 
-```
-Opcao: 1
-Nome do arquivo: login.c
-login.c entrou no fim do staging.
-
-Opcao: 1
-Nome do arquivo: login.h
-login.h entrou no fim do staging.
-
-Opcao: 9
-Descricao do trabalho: login pela metade
-Stash 1 guardado no topo com 2 arquivo(s). Staging vazio.
-
-Opcao: 1
-Nome do arquivo: diff.c
-diff.c entrou no fim do staging.
-
-Opcao: 10
-Stash 1 recuperado: "login pela metade"
-2 arquivo(s) voltaram para o fim do staging.
-
-Opcao: 3
-Staging (3 de 5), da frente para o fim:
-  1. diff.c (add 3)
-  2. login.c (add 1)
-  3. login.h (add 2)
-
-Opcao: 5
-Mensagem do commit: tela de login
-Autor: Nicolas
-Commit 1 criado com 3 arquivo(s):
-  commit 1 - tela de login (autor: Nicolas)
-      diff.c (add 3)
-      login.c (add 1)
-      login.h (add 2)
-Staging vazio.
-```
-
-(O menu aparece antes de cada "Opcao:"; aqui ele foi omitido.)
+| Tecla | Popup | Resultado na linha de aviso |
+|---|---|---|
+| `a` | `login.c` | login.c entrou no fim do staging (enqueue). |
+| `a` | `login.h` | login.h entrou no fim do staging (enqueue). |
+| `2`, `s` | `login pela metade` | Stash 1 guardado no topo (push) com 2 arquivo(s). |
+| `a` | `diff.c` | diff.c entrou no fim do staging (enqueue). |
+| `4`, `g` | — | Stash 1 recuperado (pop): 2 arquivo(s) voltaram ao staging. |
+| `c` | `tela de login`, `Nicolas` | Commit 1 criado com 3 arquivo(s). Staging vazio. |
 
 Os arquivos que voltaram do stash entram no **fim** da fila, atrás do `diff.c`, e o
-commit os tira na ordem da fila: FIFO no staging, LIFO no stash e ordem cronológica no
-histórico.
+commit os tira na ordem da fila (`diff.c`, `login.c`, `login.h`): FIFO no staging, LIFO
+no stash e ordem cronológica no histórico.
 
 ## O que mudou em relação às entregas separadas
 
 1. Código em camadas, `include/<camada>/` e `src/<camada>/`; o `Makefile` compila cada
    camada só com os cabeçalhos permitidos, em `build/`, e recompila só o que mudou.
 2. As regras saíram dos comandos e foram para o **core** (`mg_*`), sem `printf` e sem
-   teclado. A CLI virou uma camada fina, e a TUI usa as mesmas regras.
+   teclado. A interface só pede dados e mostra o resultado.
 3. Os tipos do domínio (`Arquivo`, `Stash`, `Commit`) foram para `tipos.h`. O `Stash`
    deixou de guardar os arquivos como texto (`char arquivos[60]`) e passou a guardar o
    vetor de `Arquivo` do staging, para o `stash pop` devolvê-los à fila. O `Commit`
@@ -289,4 +237,7 @@ histórico.
 5. `lst_remover` também recusa `val` nulo, como `pop` e `dequeue` já faziam.
 6. Comandos que só existem com as estruturas juntas: commit a partir do staging, `stash`
    do staging, `stash pop` de volta ao staging e `stash drop`.
-7. Nova interface de painéis (`minigit-tui`), inspirada no lazygit.
+7. Nova interface de painéis, inspirada no lazygit. O antigo menu numerado (CLI) foi
+   removido: a TUI é a única interface.
+8. Um executável só (`minigit` ou `minigit.exe`), com a plataforma detectada pelo
+   `Makefile`.

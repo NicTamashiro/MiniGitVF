@@ -1,5 +1,4 @@
 build/
 minigit
-minigit-tui
 *.exe
 .idea/

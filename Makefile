@@ -1,68 +1,91 @@
-# Mini-Git: duas interfaces (CLI e TUI) sobre o mesmo core.
+# Mini-Git: interface de paineis (TUI) sobre o core.
 #
 # Cada camada compila SO com os cabecalhos que ela pode usar: se o core
-# incluir algo da CLI ou da TUI (ex.: "paineis.h"), a compilacao falha.
-# E so a TUI liga com ncurses: se o core chamar uma funcao do curses, o
-# link da CLI (minigit) falha. A separacao e conferida pela ferramenta.
+# incluir algo da TUI (ex.: "paineis.h"), a compilacao falha.
 #
 #   estruturas  ->  so ela mesma
 #   core        ->  estruturas
-#   cli / tui   ->  core + estruturas (e a TUI, ncurses)
+#   tui         ->  core + estruturas + curses
+#
+# Plataforma: o Makefile descobre sozinho se esta no Linux/macOS ou no
+# Windows e gera UM executavel so:
+#
+#   Linux/macOS             make                      -> ./minigit      (ncurses)
+#   Windows (MSYS2/MinGW)   make                      -> minigit.exe    (PDCurses)
+#   Linux gerando p/ Win    make PLATAFORMA=windows   -> minigit.exe    (cross, mingw-w64)
+#
+# Para o cross-compile, aponte PDCURSES_DIR para o PDCurses ja compilado
+# (veja o README): make PLATAFORMA=windows PDCURSES_DIR=~/PDCurses-3.9
 
-CC      = gcc
+ifeq ($(OS),Windows_NT)
+  NATIVO = windows
+else
+  NATIVO = unix
+endif
+PLATAFORMA ?= $(NATIVO)
+
 CFLAGS  = -Wall -Wextra -std=c99 -MMD -MP
+
+ifeq ($(PLATAFORMA),windows)
+  EXE = minigit.exe
+  # gerando .exe a partir do Linux: usa o compilador cruzado do mingw-w64
+  ifneq ($(NATIVO),windows)
+    ifeq ($(origin CC),default)
+      CC = x86_64-w64-mingw32-gcc
+    endif
+  endif
+  ifdef PDCURSES_DIR
+    CURSES_CFLAGS ?= -I$(PDCURSES_DIR)
+    CURSES_LIBS   ?= $(PDCURSES_DIR)/wincon/pdcurses.a
+  else
+    CURSES_CFLAGS ?=
+    CURSES_LIBS   ?= -lpdcurses
+  endif
+  # .exe estatico: roda em qualquer Windows sem precisar de DLL
+  LDFLAGS += -static
+else
+  EXE = minigit
+  CURSES_CFLAGS ?= $(shell pkg-config --cflags ncursesw 2>/dev/null)
+  CURSES_LIBS   ?= $(shell pkg-config --libs ncursesw 2>/dev/null || echo -lncursesw)
+endif
 
 INC_ESTRUTURAS = -Iinclude/estruturas
 INC_CORE       = $(INC_ESTRUTURAS) -Iinclude/core
-INC_CLI        = $(INC_CORE) -Iinclude/cli
 INC_TUI        = $(INC_CORE) -Iinclude/tui
 
-# ncurses no Linux/macOS. No Windows (MinGW + PDCurses): make tui CURSES_LIBS=-lpdcurses
-CURSES_CFLAGS ?= $(shell pkg-config --cflags ncursesw 2>/dev/null)
-CURSES_LIBS   ?= $(shell pkg-config --libs ncursesw 2>/dev/null || echo -lncursesw)
-
-camada = $(patsubst src/%.c,build/%.o,$(wildcard src/$(1)/*.c))
+# objetos separados por plataforma: trocar de alvo nao mistura .o
+BUILD = build/$(PLATAFORMA)
+camada = $(patsubst src/%.c,$(BUILD)/%.o,$(wildcard src/$(1)/*.c))
 OBJ_ESTRUTURAS = $(call camada,estruturas)
 OBJ_CORE       = $(call camada,core)
-OBJ_CLI        = $(call camada,cli)
 OBJ_TUI        = $(call camada,tui)
 
-all: minigit minigit-tui
+all: $(EXE)
 
-cli: minigit
-tui: minigit-tui
+$(EXE): $(OBJ_ESTRUTURAS) $(OBJ_CORE) $(OBJ_TUI)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(CURSES_LIBS)
 
-minigit: $(OBJ_ESTRUTURAS) $(OBJ_CORE) $(OBJ_CLI)
-	$(CC) $(CFLAGS) -o $@ $^
-
-minigit-tui: $(OBJ_ESTRUTURAS) $(OBJ_CORE) $(OBJ_TUI)
-	$(CC) $(CFLAGS) -o $@ $^ $(CURSES_LIBS)
-
-build/estruturas/%.o: src/estruturas/%.c
+$(BUILD)/estruturas/%.o: src/estruturas/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INC_ESTRUTURAS) -c $< -o $@
 
-build/core/%.o: src/core/%.c
+$(BUILD)/core/%.o: src/core/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INC_CORE) -c $< -o $@
 
-build/cli/%.o: src/cli/%.c
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INC_CLI) -c $< -o $@
-
-build/tui/%.o: src/tui/%.c
+$(BUILD)/tui/%.o: src/tui/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INC_TUI) $(CURSES_CFLAGS) -c $< -o $@
 
-run: minigit
-	./minigit
+windows:
+	$(MAKE) PLATAFORMA=windows
 
-run-tui: minigit-tui
-	./minigit-tui
+run: $(EXE)
+	./$(EXE)
 
 clean:
-	rm -rf build minigit minigit-tui minigit.exe minigit-tui.exe
+	rm -rf build minigit minigit.exe
 
--include $(shell find build -name '*.d' 2>/dev/null)
+-include $(wildcard $(BUILD)/*/*.d)
 
-.PHONY: all cli tui run run-tui clean
+.PHONY: all windows run clean

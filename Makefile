@@ -49,6 +49,9 @@ ifeq ($(PLATAFORMA),windows)
     CURSES_CFLAGS ?=
     CURSES_LIBS   ?= -lpdcurses
   endif
+  # o PDCurses 4.x usa PlaySoundW (beep), que fica na winmm; no link estatico
+  # ela precisa ser passada explicitamente, depois da lib do curses
+  CURSES_LIBS += -lwinmm
   # .exe estatico: roda em qualquer Windows sem precisar de DLL
   LDFLAGS += -static
 else

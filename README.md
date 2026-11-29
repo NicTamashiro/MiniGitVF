@@ -41,9 +41,33 @@ make
 ./minigit
 ```
 
-### Windows
+### Windows: recomendado usar o WSL
 
-Pelo PowerShell, na pasta do repositório:
+No Windows, **recomendamos testar o projeto pelo [WSL](https://learn.microsoft.com/pt-br/windows/wsl/install)**
+(Ubuntu), seguindo os passos de Linux acima:
+
+```
+sudo apt install build-essential libncurses-dev
+make
+./minigit
+```
+
+Assim o programa roda igual ao ambiente em que foi desenvolvido e testado, sem as
+restrições que o Windows coloca sobre executáveis.
+
+> **Por que não rodar o `minigit.exe` direto?** No Windows 11, o **Controle Inteligente
+> de Aplicativos** (Segurança do Windows → Controle de aplicativos e do navegador) vem
+> ligado em muitas máquinas. Ele bloqueia qualquer `.exe` sem assinatura digital e sem
+> reputação na Microsoft, que é o caso de qualquer programa recém-compilado. A
+> compilação funciona, mas ao abrir o executável aparece *"Uma política de Controle de
+> Aplicativo bloqueou este arquivo"*. `Unblock-File` não resolve. A única saída é
+> desligar o recurso, e em muitas versões do Windows ele não pode ser religado sem
+> reinstalar o sistema. Por isso o WSL é o caminho recomendado.
+
+### Windows nativo (`minigit.exe`)
+
+Para quem não tem esse bloqueio, ou quer gerar o `.exe` mesmo assim: pelo PowerShell,
+na pasta do repositório,
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
@@ -62,8 +86,8 @@ make
 ./minigit.exe
 ```
 
-O `.exe` é ligado estaticamente (`-static`), então roda em qualquer Windows sem precisar
-de DLL. Se o PDCurses estiver em outro lugar, passe as flags na mão:
+O `.exe` é ligado estaticamente (`-static`), então não precisa de DLL; só esbarra no
+bloqueio descrito acima. Se o PDCurses estiver em outro lugar, passe as flags na mão:
 `make CURSES_CFLAGS=-I<dir> CURSES_LIBS=<dir>/wincon/pdcurses.a`.
 
 ### Gerando o `.exe` a partir do Linux

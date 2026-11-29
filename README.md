@@ -43,7 +43,18 @@ make
 
 ### Windows
 
-Com o [MSYS2](https://www.msys2.org/), no terminal **MSYS2 MINGW64**:
+Pelo PowerShell, na pasta do repositório:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+O script verifica o que já está instalado e **pergunta antes de baixar** cada coisa que
+falta: o [MSYS2](https://www.msys2.org/) (via `winget`) e os pacotes `make`,
+`mingw-w64-x86_64-gcc` e `mingw-w64-x86_64-pdcurses` (via `pacman`). Depois ele oferece
+compilar e rodar o `minigit.exe`, que roda direto no PowerShell/cmd.
+
+Ou, manualmente, no terminal **MSYS2 MINGW64**:
 
 ```
 pacman -S make mingw-w64-x86_64-gcc mingw-w64-x86_64-pdcurses

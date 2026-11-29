@@ -37,6 +37,14 @@ ifeq ($(PLATAFORMA),windows)
   ifdef PDCURSES_DIR
     CURSES_CFLAGS ?= -I$(PDCURSES_DIR)
     CURSES_LIBS   ?= $(PDCURSES_DIR)/wincon/pdcurses.a
+  else ifeq ($(NATIVO),windows)
+    # PDCurses do MSYS2 (pacote mingw-w64-x86_64-pdcurses): o curses.h fica
+    # em include/pdcurses/ e a lib padrao (libpdcurses.a) abre uma janela
+    # grafica propria; a _wincon roda dentro do terminal (PowerShell/cmd).
+    # cygpath converte /mingw64 para C:/msys64/mingw64, que o gcc entende.
+    MINGW_DIR     := $(shell cygpath -m /mingw64 2>/dev/null)
+    CURSES_CFLAGS ?= -I$(MINGW_DIR)/include/pdcurses -DPDC_WIDE -DPDC_FORCE_UTF8
+    CURSES_LIBS   ?= -lpdcurses_wincon
   else
     CURSES_CFLAGS ?=
     CURSES_LIBS   ?= -lpdcurses

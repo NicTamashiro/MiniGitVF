@@ -59,7 +59,9 @@ if (Test-Path $Bash) {
 # ------------------------------------------------------- 2. pacotes pacman
 $faltando = @()
 foreach ($p in $Pacotes) {
-    & $Bash -lc "pacman -Q $p" *> $null
+    # o redirecionamento fica DENTRO do bash: no Windows PowerShell 5.1, redirecionar
+    # o stderr de um programa nativo (2>, *>) vira erro e, com 'Stop', mata o script
+    & $Bash -lc "pacman -Q $p >/dev/null 2>&1"
     if ($LASTEXITCODE -eq 0) { Ok $p } else { Falta $p; $faltando += $p }
 }
 
